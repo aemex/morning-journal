@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  morning-journal:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - journal_data:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - SESSION_SECRET=${SESSION_SECRET}
+      - APP_URL=${APP_URL}
+      # Logto (Self-hosted)
+      - LOGTO_ENDPOINT=${LOGTO_ENDPOINT}
+      - LOGTO_APP_ID=${LOGTO_APP_ID}
+      - LOGTO_APP_SECRET=${LOGTO_APP_SECRET}
+      # OpenAI (o compatible como Groq/OpenRouter/Ollama)
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+      # Clima y Noticias
+      - CITY_LAT=${CITY_LAT:-48.8566}
+      - CITY_LON=${CITY_LON:-2.3522}
+      - CITY_NAME=${CITY_NAME:-París}
+      - USER_INTERESTS=${USER_INTERESTS:-Tecnología, inteligencia artificial, política internacional, cultura}
+      # Google Calendar (OAuth2 Refresh Token)
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GOOGLE_REFRESH_TOKEN=${GOOGLE_REFRESH_TOKEN}
+      - GOOGLE_CALENDAR_IDS=${GOOGLE_CALENDAR_IDS:-primary}
+      # Cuentas de Correo IMAP (JSON Array)
+      - IMAP_ACCOUNTS=${IMAP_ACCOUNTS}
+      # Brevo SMTP
+      - BREVO_SMTP_USER=${BREVO_SMTP_USER}
+      - BREVO_SMTP_PASS=${BREVO_SMTP_PASS}
+      - EMAIL_FROM=${EMAIL_FROM}
+      - EMAIL_TO=${EMAIL_TO}
+      # Horario de generación (Cron: 6:00 AM por defecto)
+      - CRON_SCHEDULE=${CRON_SCHEDULE:-0 6 * * *}
+
+volumes:
+  journal_data:

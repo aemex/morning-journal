@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The Morning Journal</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:ital,wght@0,700;0,900;1,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="paper-container">
+    <header class="masthead">
+      <div class="meta-bar">
+        <span id="edition-date">Cargando fecha...</span>
+        <span id="edition-weather"></span>
+        <div class="actions">
+          <button id="btn-refresh" title="Generar nueva edición">↻ Actualizar</button>
+          <a href="/logto/sign-out" class="logout-link">Salir</a>
+        </div>
+      </div>
+      <h1 class="paper-title">THE MORNING JOURNAL</h1>
+      <div class="sub-bar">
+        <span>EDICIÓN PERSONAL DIARIA</span>
+        <span>SÍNTESIS INTELIGENTE</span>
+      </div>
+    </header>
+
+    <main id="loading" class="loading">Imprimiendo la edición de hoy...</main>
+
+    <main id="newspaper" class="newspaper-grid hidden">
+      <!-- Titular de Portada (ocupa todo el ancho superior) -->
+      <section class="lead-story">
+        <h2 id="main-headline"></h2>
+        <p id="main-subheadline" class="subheadline"></p>
+        <p id="editorial-note" class="editorial-note"></p>
+      </section>
+
+      <!-- Columna Izquierda: Agenda + Correos -->
+      <aside class="col-left">
+        <div class="box">
+          <h3 class="section-title">AGENDA & TAREAS</h3>
+          <ul id="agenda-list" class="agenda-list"></ul>
+        </div>
+        <div class="box">
+          <h3 class="section-title">BANDEJA DE ENTRADA</h3>
+          <div id="inbox-list" class="inbox-list"></div>
+        </div>
+      </aside>
+
+      <!-- Columna Central: Noticias -->
+      <section class="col-center">
+        <h3 class="section-title">EL MUNDO HOY</h3>
+        <div id="articles-list" class="articles-list"></div>
+      </section>
+
+      <!-- Columna Derecha: Crucigrama Interactivo -->
+      <aside class="col-right">
+        <div class="box crossword-box">
+          <h3 class="section-title">MINI CRUCIGRAMA</h3>
+          <p id="cw-theme" class="cw-theme"></p>
+          <div id="cw-grid" class="cw-grid"></div>
+          <div class="cw-clues">
+            <div>
+              <strong>HORIZONTALES</strong>
+              <ul id="clues-across"></ul>
+            </div>
+            <div>
+              <strong>VERTICALES</strong>
+              <ul id="clues-down"></ul>
+            </div>
+          </div>
+          <button id="btn-check-cw" class="btn-newspaper">Comprobar</button>
+          <p id="cw-status" class="cw-status"></p>
+        </div>
+      </aside>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "The Morning Journal",
+  "short_name": "Journal",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F9F6F0",
+  "theme_color": "#1C1917"
+}

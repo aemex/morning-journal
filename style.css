@@ -1,0 +1,193 @@
+:root {
+  --bg-paper: #F9F6F0;
+  --ink: #1C1917;
+  --ink-muted: #57534E;
+  --border: #292524;
+  --accent: #B91C1C;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: #E7E5E4;
+  color: var(--ink);
+  font-family: 'Lora', Georgia, serif;
+  margin: 0;
+  padding: 0;
+}
+
+.paper-container {
+  background-color: var(--bg-paper);
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px 24px;
+  min-height: 100vh;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+}
+
+/* Cabecera estilo periódico */
+.masthead { text-align: center; margin-bottom: 24px; }
+.meta-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.paper-title {
+  font-family: 'Playfair Display', serif;
+  font-weight: 900;
+  font-size: clamp(2.1rem, 5vw, 4.2rem);
+  letter-spacing: -0.02em;
+  margin: 10px 0;
+  line-height: 1;
+}
+.sub-bar {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  border-top: 2px solid var(--border);
+  border-bottom: 4px double var(--border);
+  padding: 4px 0;
+}
+
+/* Diseño base: 1 Columna (Móvil Vertical) */
+.newspaper-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+}
+.hidden { display: none; }
+.loading { text-align: center; padding: 60px 0; font-style: italic; font-size: 1.2rem; }
+
+/* Diseño Tableta / Escritorio (Horizontal >= 900px): 3 Columnas asimétricas */
+@media (min-width: 900px) {
+  .newspaper-grid {
+    grid-template-columns: 1.1fr 1.8fr 1.1fr;
+    gap: 24px;
+  }
+  .lead-story {
+    grid-column: 1 / -1;
+    border-bottom: 2px solid var(--border);
+    padding-bottom: 18px;
+  }
+  .col-center {
+    border-left: 1px solid #D6D3D1;
+    border-right: 1px solid #D6D3D1;
+    padding: 0 20px;
+  }
+}
+
+/* Tipografía y Secciones */
+.lead-story h2 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(1.7rem, 3vw, 2.6rem);
+  margin: 0 0 8px 0;
+  line-height: 1.15;
+}
+.subheadline { font-style: italic; color: var(--ink-muted); font-size: 1.1rem; margin: 0 0 12px 0; }
+.editorial-note { font-size: 0.98rem; line-height: 1.6; margin: 0; }
+
+.section-title {
+  font-family: 'Playfair Display', serif;
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  border-top: 2px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0;
+  margin: 0 0 12px 0;
+}
+
+.box { margin-bottom: 24px; }
+.agenda-list { list-style: none; padding: 0; margin: 0; }
+.agenda-list li {
+  padding: 6px 0;
+  border-bottom: 1px dotted #A8A29E;
+  font-size: 0.9rem;
+}
+.agenda-time { font-weight: 600; margin-right: 6px; }
+
+.inbox-item {
+  padding: 8px 0;
+  border-bottom: 1px solid #E7E5E4;
+  font-size: 0.88rem;
+}
+.badge {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  background: var(--ink);
+  color: var(--bg-paper);
+  padding: 1px 5px;
+  margin-right: 4px;
+}
+
+.article { margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid #D6D3D1; }
+.article h4 {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.25rem;
+  margin: 0 0 6px 0;
+}
+.article p { font-size: 0.94rem; line-height: 1.6; margin: 0 0 6px 0; }
+.article a { font-size: 0.8rem; color: var(--ink); font-weight: 600; }
+
+/* Crucigrama */
+.cw-theme { font-style: italic; font-size: 0.85rem; margin-top: 0; }
+.cw-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+  background: var(--ink);
+  border: 2px solid var(--ink);
+  max-width: 240px;
+  margin: 12px auto;
+}
+.cw-cell {
+  aspect-ratio: 1;
+  background: #FFF;
+  position: relative;
+}
+.cw-cell.black { background: var(--ink); }
+.cw-cell input {
+  width: 100%;
+  height: 100%;
+  border: none;
+  text-align: center;
+  font-family: 'Playfair Display', serif;
+  font-weight: 700;
+  font-size: 1.1rem;
+  text-transform: uppercase;
+  background: transparent;
+  padding: 0;
+}
+.cw-cell .num {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  font-size: 0.6rem;
+  font-family: sans-serif;
+  pointer-events: none;
+}
+.cw-clues { font-size: 0.82rem; margin-top: 12px; }
+.cw-clues ul { padding-left: 16px; margin: 4px 0 10px 0; }
+.btn-newspaper {
+  background: var(--ink);
+  color: var(--bg-paper);
+  border: none;
+  padding: 8px 14px;
+  font-family: 'Lora', serif;
+  cursor: pointer;
+  width: 100%;
+}
+button#btn-refresh {
+  background: transparent;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  font-size: 0.72rem;
+  padding: 2px 6px;
+}
+.logout-link { color: var(--ink); margin-left: 8px; text-decoration: none; }
