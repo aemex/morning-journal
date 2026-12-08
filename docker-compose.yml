@@ -4,8 +4,6 @@ services:
   morning-journal:
     build: .
     restart: unless-stopped
-    ports:
-      - "3000:3000"
     volumes:
       - journal_data:/app/data
     environment:
