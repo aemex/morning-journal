@@ -65,7 +65,37 @@ REGLAS PARA EL CRUCIGRAMA:
     temperature: 0.4,
   });
 
-  const editionData = JSON.parse(response.choices[0].message.content);
+const editionData = JSON.parse(response.choices[0].message.content);
+
+  // Validación: descarta palabras que se salgan del 5x5 o choquen con otra letra
+  if (editionData.crossword && Array.isArray(editionData.crossword.words)) {
+    const size = editionData.crossword.gridSize || 5;
+    const grid = Array.from({ length: size }, () => Array(size).fill(null));
+    const validWords = [];
+
+    for (const w of editionData.crossword.words) {
+      const cleanWord = (w.word || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      let fits = true;
+
+      for (let i = 0; i < cleanWord.length; i++) {
+        const r = w.direction === 'across' ? w.row : w.row + i;
+        const c = w.direction === 'across' ? w.col + i : w.col;
+        if (r < 0 || r >= size || c < 0 || c >= size) { fits = false; break; }
+        if (grid[r][c] && grid[r][c] !== cleanWord[i]) { fits = false; break; }
+      }
+
+      if (fits && cleanWord.length >= 2) {
+        for (let i = 0; i < cleanWord.length; i++) {
+          const r = w.direction === 'across' ? w.row : w.row + i;
+          const c = w.direction === 'across' ? w.col + i : w.col;
+          grid[r][c] = cleanWord[i];
+        }
+        validWords.push({ ...w, word: cleanWord });
+      }
+    }
+    editionData.crossword.words = validWords;
+  }
+
   editionData.weather = weather;
   editionData.dateFormatted = new Date().toLocaleDateString('es-ES', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
