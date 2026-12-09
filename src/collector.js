@@ -2,7 +2,13 @@ const { google } = require('googleapis');
 const { ImapFlow } = require('imapflow');
 const { simpleParser } = require('mailparser');
 const Parser = require('rss-parser');
-const rssParser = new Parser();
+
+const rssParser = new Parser({
+  timeout: 8000,
+  headers: {
+    'User-Agent': 'Mozilla/5.0 (compatible; MorningJournalBot/1.0)'
+  }
+});
 
 // 1. Clima vía Open-Meteo
 async function fetchWeather() {
@@ -24,7 +30,6 @@ async function fetchWeather() {
 }
 
 // 2. Google Calendar: Hoy + próximos 7 días naturales
-
 async function fetchCalendarEvents() {
   if (!process.env.GOOGLE_REFRESH_TOKEN) return [];
   try {
@@ -91,7 +96,7 @@ async function fetchCalendarEvents() {
   }
 }
 
-// 3. Correos IMAP de los últimos 7 días (leídos y no leídos)
+// 3. Correos IMAP de los últimos 7 días (leídos y no leídos) en todas las cuentas configuradas
 async function fetchWeeklyEmails() {
   if (!process.env.IMAP_ACCOUNTS) return [];
   const accounts = JSON.parse(process.env.IMAP_ACCOUNTS);
@@ -113,9 +118,7 @@ async function fetchWeeklyEmails() {
       await client.connect();
       let lock = await client.getMailboxLock('INBOX');
       try {
-        // Busca todos los mensajes recibidos desde hace 7 días (sin filtrar por seen: false)
         const uids = await client.search({ since: sevenDaysAgo });
-        // Tomamos los últimos 30 correos de la semana para no saturar el contexto de la IA
         const recentUids = uids.slice(-30);
 
         if (recentUids.length > 0) {
@@ -138,33 +141,37 @@ async function fetchWeeklyEmails() {
       console.error(`Error IMAP (${acc.user}):`, e.message);
     }
   }
-  return emails.reverse(); // Los más recientes primero
+  return emails.reverse();
 }
 
-// 4. Noticias RSS (Le Monde y NYTimes)
+// 4. Noticias RSS: Le Monde, NYTimes, El País y Latinoamérica (BBC Mundo + El País América)
 async function fetchNews() {
   const feeds = [
     { source: 'Le Monde', url: 'https://www.lemonde.fr/rss/une.xml' },
     { source: 'NYTimes', url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml' },
-    { source: 'NYTimes Tech', url: 'https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml' }
+    { source: 'El País', url: 'https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada.xml' },
+    { source: 'El País América', url: 'https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/america/portada.xml' },
+    { source: 'BBC Mundo', url: 'https://feeds.bbci.co.uk/mundo/rss.xml' }
   ];
+
   let headlines = [];
 
   for (const f of feeds) {
     try {
       const feed = await rssParser.parseURL(f.url);
-      feed.items.slice(0, 6).forEach(item => {
-        headlines.push({
-          source: f.source,
-          title: item.title,
-          summary: (item.contentSnippet || '').slice(0, 160),
-          link: item.link
-        });
-      });
+      const items = (feed.items || []).slice(0, 3).map(item => ({
+        source: f.source,
+        title: item.title,
+        summary: (item.contentSnippet || item.content || '').replace(/<[^>]*>/g, '').trim().slice(0, 160),
+        link: item.link
+      }));
+      console.log(`📰 RSS [${f.source}]: ${items.length} titulares`);
+      headlines = headlines.concat(items);
     } catch (e) {
       console.error(`Error RSS ${f.source}:`, e.message);
     }
   }
+
   return headlines;
 }
 
