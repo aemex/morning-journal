@@ -19,58 +19,46 @@ async function generateDailyEdition() {
     collector.fetchNews()
   ]);
 
-  const prompt = `
-Eres el editor jefe de "THE MORNING JOURNAL", un periódico personal en español.
-Con los datos de hoy (${todayStr}), genera la edición en JSON válido.
+  console.log(`📊 Datos recolectados -> Eventos: ${events.length} | Correos: ${emails.length} | Noticias: ${news.length}`);
 
-REGLAS CRÍTICAS DE FORMATO JSON:
-1. Devuelve ÚNICAMENTE el objeto JSON (sin markdown, sin explicaciones).
-2. NUNCA uses comillas dobles (") dentro de los textos de los valores; usa comillas simples (') si necesitas citar algo.
-3. Mantén los textos concisos para que el JSON completo no supere los 2500 tokens.
+  const prompt = `Redacta hoy (${todayStr}) el periódico en español "THE MORNING JOURNAL" usando estos datos reales.
+INTERESES: ${process.env.USER_INTERESTS}
+CLIMA: ${JSON.stringify(weather)}
+AGENDA (PRÓXIMOS 7 DÍAS): ${JSON.stringify(events)}
+CORREOS DE LA SEMANA: ${JSON.stringify(emails.slice(0, 15))}
+NOTICIAS: ${JSON.stringify(news.slice(0, 12))}
 
-INTERESES DEL LECTOR: ${process.env.USER_INTERESTS}
-CLIMA HOY: ${JSON.stringify(weather)}
-AGENDA PRÓXIMOS 7 DÍAS (INCLUYE HOY): ${JSON.stringify(events)}
-CORREOS DE LOS ÚLTIMOS 7 DÍAS (LEÍDOS Y NO LEÍDOS): ${JSON.stringify(emails)}
-TITULARES (LE MONDE / NYTIMES): ${JSON.stringify(news)}
-
-Estructura JSON exacta requerida:
+Devuelve ÚNICAMENTE este objeto JSON exacto (sin texto extra, sin markdown y sin comillas dobles dentro de los textos):
 {
-  "headline": "Titular principal del día (estilo periódico clásico)",
+  "headline": "Titular principal del día en español",
   "subheadline": "Subtítulo breve de la jornada",
-  "editorialNote": "Párrafo corto de bienvenida con el clima y panorama general",
+  "editorialNote": "Un párrafo corto de bienvenida con el clima y resumen del día",
   "agenda": [
-    { "day": "Hoy o lun 14 dic", "time": "09:00 o Todo el día", "title": "Nombre del evento o tarea", "isToday": true }
+    { "day": "Hoy", "time": "09:00", "title": "Nombre del evento", "isToday": true }
   ],
   "inboxSummary": [
-    { "account": "Gmail", "sender": "Remitente", "summary": "Resumen breve de los correos importantes de la semana (agrupa por tema o remitente si hay varios)" }
+    { "account": "Gmail", "sender": "Remitente", "summary": "Resumen en 1 frase" }
   ],
   "articles": [
-    { "source": "Le Monde o NYTimes", "title": "Titular en español", "body": "Resumen periodístico de 1 párrafo claro y bien redactado (máx 60 palabras)", "link": "URL original" }
+    { "source": "Le Monde", "title": "Titular traducido al español", "body": "Resumen de 2 frases en español", "link": "https://..." }
   ],
   "crossword": {
-    "theme": "Tema del crucigrama en español",
+    "theme": "Cultura general",
     "gridSize": 5,
     "words": [
-      { "word": "SOLAR", "clue": "Relativo al sol", "row": 0, "col": 0, "direction": "across", "number": 1 },
-      { "word": "LUNA", "clue": "Satélite natural", "row": 0, "col": 2, "direction": "down", "number": 2 }
+      { "word": "SOLAR", "clue": "Relativo al astro rey", "row": 0, "col": 0, "direction": "across", "number": 1 },
+      { "word": "LUNA", "clue": "Satélite natural de la Tierra", "row": 0, "col": 2, "direction": "down", "number": 2 },
+      { "word": "ARTE", "clue": "Expresión creativa humana", "row": 3, "col": 1, "direction": "across", "number": 3 }
     ]
   }
-}
-
-INSTRUCCIONES EXTRA:
-- En "agenda": incluye todos los eventos de hoy y los más relevantes de los próximos 7 días en orden cronológico.
-- En "inboxSummary": sintetiza en 5 a 8 puntos clave lo más relevante de todos los correos recibidos esta semana (incluyendo los ya leídos, facturas, citas, avisos o pendientes).
-- En "articles": selecciona las 4 noticias más interesantes según los intereses del lector.
-- En "crossword": crea 5 o 6 palabras en ESPAÑOL (mayúsculas A-Z sin tildes ni Ñ) en una cuadrícula de 5x5 (row y col de 0 a 4) donde las letras que se cruzan coincidan exactamente.
-`;
+}`;
 
   const response = await openai.chat.completions.create({
     model: process.env.OPENAI_MODEL || 'llama-3.1-8b-instant',
     messages: [
       {
         role: 'system',
-        content: 'Responde exclusivamente con un objeto JSON válido. Nunca uses comillas dobles dentro de cadenas de texto.'
+        content: 'Eres un generador de JSON estricto. Siempre debes rellenar todas las claves: headline, subheadline, editorialNote, agenda, inboxSummary, articles y crossword. Nunca devuelvas un objeto vacío.'
       },
       { role: 'user', content: prompt }
     ],
@@ -85,7 +73,41 @@ INSTRUCCIONES EXTRA:
     rawContent = rawContent.slice(firstBrace, lastBrace + 1);
   }
 
-  const editionData = JSON.parse(rawContent);
+  let parsed = JSON.parse(rawContent);
+  // Si el modelo envolvió todo dentro de una clave raíz (ej. { "edition": { ... } }), lo desenvuelve
+  if (!parsed.headline && Object.keys(parsed).length === 1) {
+    const inner = Object.values(parsed)[0];
+    if (inner && typeof inner === 'object') parsed = inner;
+  }
+
+  if (!parsed.headline) {
+    console.warn('⚠️ Respuesta inesperada de la IA:', rawContent.slice(0, 500));
+  }
+
+  // Valores por defecto y respaldo directo con tus datos reales si la IA omite alguna sección
+  const editionData = {
+    headline: parsed.headline || 'Edición Matutina: Resumen de tu Semana y Actualidad',
+    subheadline: parsed.subheadline || 'Tu agenda de los próximos 7 días, correos destacados y noticias internacionales.',
+    editorialNote: parsed.editorialNote || `Buenos días. Hoy en ${weather?.city || 'tu ciudad'} tendremos temperaturas entre ${weather?.min ?? '-'}°C y ${weather?.max ?? '-'}°C.`,
+    agenda: (Array.isArray(parsed.agenda) && parsed.agenda.length > 0)
+      ? parsed.agenda
+      : events.map(e => ({ day: e.day, time: e.time, title: e.summary, isToday: e.isToday })),
+    inboxSummary: (Array.isArray(parsed.inboxSummary) && parsed.inboxSummary.length > 0)
+      ? parsed.inboxSummary
+      : emails.slice(0, 8).map(m => ({ account: m.account, sender: m.from, summary: m.subject })),
+    articles: (Array.isArray(parsed.articles) && parsed.articles.length > 0)
+      ? parsed.articles
+      : news.slice(0, 4).map(n => ({ source: n.source, title: n.title, body: n.summary, link: n.link })),
+    crossword: parsed.crossword || {
+      theme: 'Clásico del día',
+      gridSize: 5,
+      words: [
+        { word: 'SOLAR', clue: 'Relativo al sol', row: 0, col: 0, direction: 'across', number: 1 },
+        { word: 'LUNA', clue: 'Satélite terrestre', row: 0, col: 2, direction: 'down', number: 2 },
+        { word: 'ARTE', clue: 'Creación estética', row: 3, col: 1, direction: 'across', number: 3 }
+      ]
+    }
+  };
 
   // Validación del crucigrama 5x5
   if (editionData.crossword && Array.isArray(editionData.crossword.words)) {
