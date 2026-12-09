@@ -12,9 +12,9 @@ function buildWordsearchData(wordsList, size = 6) {
   const letters = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ';
   const grid = Array.from({ length: size }, () => Array(size).fill(null));
   const directions = [
-    [0, 1],  // Horizontal derecha
-    [1, 0],  // Vertical abajo
-    [1, 1],  // Diagonal abajo-derecha
+    [0, 1],
+    [1, 0],
+    [1, 1],
   ];
 
   const cleanWords = (wordsList || [])
@@ -126,7 +126,7 @@ function validateCrossword(cw) {
 async function generateDailyEdition() {
   console.log('📰 Iniciando generación del periódico diario...');
   const todayStr = new Date().toISOString().split('T')[0];
-  const dayOfWeek = new Date().getDay(); // 0=Dom, 1=Lun, 2=Mar, 3=Mié, 4=Jue, 5=Vie, 6=Sáb
+  const dayOfWeek = new Date().getDay();
 
   const challengeType = (dayOfWeek === 2 || dayOfWeek === 4)
     ? 'wordsearch'
@@ -173,21 +173,26 @@ async function generateDailyEdition() {
 INTERESES: ${process.env.USER_INTERESTS}
 CLIMA: ${JSON.stringify(weather)}
 CORREOS DE LA SEMANA: ${JSON.stringify(emails.slice(0, 15))}
-NOTICIAS: ${JSON.stringify(news.slice(0, 12))}
+TITULARES DISPONIBLES (LE MONDE, NYTIMES, EL PAÍS, LATINOAMÉRICA): ${JSON.stringify(news)}
 
 Devuelve ÚNICAMENTE este objeto JSON exacto (sin texto extra, sin markdown y sin comillas dobles dentro de los textos):
 {
   "headline": "Titular principal del día en español",
   "subheadline": "Subtítulo breve de la jornada",
-  "editorialNote": "Un párrafo corto de bienvenida con el clima y resumen del día",
+  "editorialNote": "Un párrafo corto de bienvenida con el clima y panorama del día",
   "inboxSummary": [
-    { "account": "Gmail", "sender": "Remitente", "summary": "Resumen en 1 frase" }
+    { "account": "Gmail o Facultad", "sender": "Remitente", "summary": "Resumen en 1 frase" }
   ],
   "articles": [
-    { "source": "Le Monde", "title": "Titular traducido al español", "body": "Resumen de 2 frases en español", "link": "https://..." }
+    { "source": "Nombre del medio", "title": "Titular en español", "body": "Resumen breve en español (1 a 2 frases)", "link": "https://..." }
   ],
   ${challengeInstruction}
-}`;
+}
+
+REGLAS PARA ARTICLES:
+- Selecciona hasta 7 noticias variadas.
+- Mezcla distintas fuentes (Le Monde, NYTimes, El País) e incluye siempre al menos 2 noticias de Latinoamérica (tomadas de El País América o BBC Mundo).
+- Traduce al español si el titular o resumen viene en otro idioma.`;
 
   const response = await openai.chat.completions.create({
     model: process.env.OPENAI_MODEL || 'llama-3.1-8b-instant',
@@ -199,7 +204,7 @@ Devuelve ÚNICAMENTE este objeto JSON exacto (sin texto extra, sin markdown y si
       { role: 'user', content: prompt }
     ],
     temperature: 0.3,
-    max_tokens: 3500,
+    max_tokens: 4000,
   });
 
   let rawContent = response.choices[0].message.content || '{}';
@@ -217,7 +222,7 @@ Devuelve ÚNICAMENTE este objeto JSON exacto (sin texto extra, sin markdown y si
 
   let finalChallenge;
   if (challengeType === 'wordsearch') {
-    const rawWords = parsed.challenge?.wordsList || ['NOTICIA', 'DIARIO', 'MUSEO', 'CIENCIA'];
+    const rawWords = parsed.challenge?.wordsList || ['ANDES', 'DIARIO', 'MUSEO', 'CIENCIA'];
     finalChallenge = buildWordsearchData(rawWords, 6);
     finalChallenge.theme = parsed.challenge?.theme || 'Edición del día';
   } else if (challengeType === 'trivia') {
@@ -225,12 +230,12 @@ Devuelve ÚNICAMENTE este objeto JSON exacto (sin texto extra, sin markdown y si
       type: 'trivia',
       title: 'PREGUNTA DEL DÍA',
       theme: parsed.challenge?.theme || 'Cultura general',
-      question: parsed.challenge?.question || '¿Qué planeta es conocido como el planeta rojo?',
+      question: parsed.challenge?.question || '¿Qué cordillera recorre gran parte del oeste de Sudamérica?',
       options: Array.isArray(parsed.challenge?.options) && parsed.challenge.options.length > 0
         ? parsed.challenge.options
-        : ['Marte', 'Júpiter', 'Saturno'],
+        : ['Los Andes', 'Los Alpes', 'Las Rocosas'],
       answerIndex: Number.isInteger(parsed.challenge?.answerIndex) ? parsed.challenge.answerIndex : 0,
-      explanation: parsed.challenge?.explanation || 'Marte debe su color al óxido de hierro en su superficie.'
+      explanation: parsed.challenge?.explanation || 'La cordillera de los Andes se extiende a lo largo de siete países sudamericanos.'
     };
   } else {
     finalChallenge = validateCrossword(parsed.challenge || parsed.crossword) || validateCrossword({
@@ -246,7 +251,7 @@ Devuelve ÚNICAMENTE este objeto JSON exacto (sin texto extra, sin markdown y si
 
   const editionData = {
     headline: parsed.headline || 'Edición Matutina: Tu Semana y Actualidad',
-    subheadline: parsed.subheadline || 'Eventos de los próximos 7 días, correos destacados y noticias internacionales.',
+    subheadline: parsed.subheadline || 'Eventos de los próximos 7 días, correos destacados, Latinoamérica y noticias internacionales.',
     editorialNote: parsed.editorialNote || `Buenos días. Hoy en ${weather?.city || 'tu ciudad'} tendremos temperaturas entre ${weather?.min ?? '-'}°C y ${weather?.max ?? '-'}°C.`,
     agenda: events.map(e => ({
       day: e.day,
@@ -258,8 +263,8 @@ Devuelve ÚNICAMENTE este objeto JSON exacto (sin texto extra, sin markdown y si
       ? parsed.inboxSummary
       : emails.slice(0, 8).map(m => ({ account: m.account, sender: m.from, summary: m.subject })),
     articles: (Array.isArray(parsed.articles) && parsed.articles.length > 0)
-      ? parsed.articles
-      : news.slice(0, 4).map(n => ({ source: n.source, title: n.title, body: n.summary, link: n.link })),
+      ? parsed.articles.slice(0, 7)
+      : news.slice(0, 7).map(n => ({ source: n.source, title: n.title, body: n.summary, link: n.link })),
     challenge: finalChallenge,
     crossword: finalChallenge.type === 'crossword' ? finalChallenge : null
   };
