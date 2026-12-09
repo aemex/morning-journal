@@ -59,13 +59,27 @@ REGLAS PARA EL CRUCIGRAMA:
 `;
 
   const response = await openai.chat.completions.create({
-    model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-    response_format: { type: 'json_object' },
-    messages: [{ role: 'user', content: prompt }],
-    temperature: 0.4,
+    model: process.env.OPENAI_MODEL || 'llama-3.1-8b-instant',
+    messages: [
+      {
+        role: 'system',
+        content: 'Eres un asistente que responde ÚNICAMENTE con un objeto JSON válido, sin texto adicional, sin explicaciones y sin bloques de markdown.'
+      },
+      { role: 'user', content: prompt }
+    ],
+    temperature: 0.3,
+    max_tokens: 3000,
   });
 
-const editionData = JSON.parse(response.choices[0].message.content);
+  let rawContent = response.choices[0].message.content || '{}';
+  // Limpia etiquetas markdown (```json ... ```) o texto fuera de las llaves { }
+  const firstBrace = rawContent.indexOf('{');
+  const lastBrace = rawContent.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace !== -1) {
+    rawContent = rawContent.slice(firstBrace, lastBrace + 1);
+  }
+
+  const editionData = JSON.parse(rawContent);
 
   // Validación: descarta palabras que se salgan del 5x5 o choquen con otra letra
   if (editionData.crossword && Array.isArray(editionData.crossword.words)) {
