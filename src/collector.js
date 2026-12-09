@@ -4,7 +4,7 @@ const { simpleParser } = require('mailparser');
 const Parser = require('rss-parser');
 const rssParser = new Parser();
 
-// 1. Clima vía Open-Meteo (Gratis, sin API key)
+// 1. Clima vía Open-Meteo
 async function fetchWeather() {
   try {
     const lat = process.env.CITY_LAT || '48.8566';
@@ -23,7 +23,7 @@ async function fetchWeather() {
   }
 }
 
-// 2. Google Calendar (Incluye tareas sincronizadas de OpenToDo)
+// 2. Google Calendar: Hoy + próximos 7 días naturales
 async function fetchCalendarEvents() {
   if (!process.env.GOOGLE_REFRESH_TOKEN) return [];
   try {
@@ -34,10 +34,12 @@ async function fetchCalendarEvents() {
     oauth2Client.setCredentials({ refresh_token: process.env.GOOGLE_REFRESH_TOKEN });
     const calendar = google.calendar({ version: 'v3', auth: oauth2Client });
 
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const endOfSevenDays = new Date(startOfToday);
+    endOfSevenDays.setDate(endOfSevenDays.getDate() + 7);
+    endOfSevenDays.setHours(23, 59, 59, 999);
 
     const calendarIds = (process.env.GOOGLE_CALENDAR_IDS || 'primary').split(',');
     let allEvents = [];
@@ -45,17 +47,29 @@ async function fetchCalendarEvents() {
     for (const calId of calendarIds) {
       const res = await calendar.events.list({
         calendarId: calId.trim(),
-        timeMin: startOfDay.toISOString(),
-        timeMax: endOfDay.toISOString(),
+        timeMin: startOfToday.toISOString(),
+        timeMax: endOfSevenDays.toISOString(),
         singleEvents: true,
         orderBy: 'startTime',
       });
-      const items = (res.data.items || []).map(ev => ({
-        calendar: calId.trim(),
-        summary: ev.summary || '(Sin título)',
-        start: ev.start.dateTime || 'Todo el día',
-        description: ev.description ? ev.description.slice(0, 150) : ''
-      }));
+      const items = (res.data.items || []).map(ev => {
+        const rawDate = ev.start.dateTime || ev.start.date;
+        const dateObj = new Date(rawDate);
+        const isToday = dateObj.toDateString() === startOfToday.toDateString();
+        const dayLabel = isToday
+          ? 'Hoy'
+          : dateObj.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
+        const timeLabel = ev.start.dateTime
+          ? dateObj.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+          : 'Todo el día';
+
+        return {
+          day: dayLabel,
+          time: timeLabel,
+          summary: ev.summary || '(Sin título)',
+          isToday
+        };
+      });
       allEvents = allEvents.concat(items);
     }
     return allEvents;
@@ -65,11 +79,11 @@ async function fetchCalendarEvents() {
   }
 }
 
-// 3. Correos IMAP (Gmail, Outlook, Zoho)
-async function fetchUnreadEmails() {
+// 3. Correos IMAP de los últimos 7 días (leídos y no leídos)
+async function fetchWeeklyEmails() {
   if (!process.env.IMAP_ACCOUNTS) return [];
   const accounts = JSON.parse(process.env.IMAP_ACCOUNTS);
-  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   let emails = [];
 
   for (const acc of accounts) {
@@ -77,6 +91,8 @@ async function fetchUnreadEmails() {
       host: acc.host,
       port: acc.port || 993,
       secure: true,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
       auth: { user: acc.user, pass: acc.pass },
       logger: false
     });
@@ -85,15 +101,22 @@ async function fetchUnreadEmails() {
       await client.connect();
       let lock = await client.getMailboxLock('INBOX');
       try {
-        const messages = client.fetch({ seen: false, since: yesterday }, { source: true });
-        for await (let msg of messages) {
-          const parsed = await simpleParser(msg.source);
-          emails.push({
-            account: acc.label || acc.user,
-            from: parsed.from?.text || 'Desconocido',
-            subject: parsed.subject || '(Sin asunto)',
-            snippet: (parsed.text || '').replace(/\s+/g, ' ').slice(0, 250)
-          });
+        // Busca todos los mensajes recibidos desde hace 7 días (sin filtrar por seen: false)
+        const uids = await client.search({ since: sevenDaysAgo });
+        // Tomamos los últimos 30 correos de la semana para no saturar el contexto de la IA
+        const recentUids = uids.slice(-30);
+
+        if (recentUids.length > 0) {
+          for await (let msg of client.fetch(recentUids, { source: true })) {
+            const parsed = await simpleParser(msg.source);
+            emails.push({
+              account: acc.label || acc.user,
+              date: parsed.date ? parsed.date.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }) : '',
+              from: (parsed.from?.text || 'Desconocido').slice(0, 60),
+              subject: (parsed.subject || '(Sin asunto)').slice(0, 100),
+              snippet: (parsed.text || '').replace(/\s+/g, ' ').slice(0, 180)
+            });
+          }
         }
       } finally {
         lock.release();
@@ -103,7 +126,7 @@ async function fetchUnreadEmails() {
       console.error(`Error IMAP (${acc.user}):`, e.message);
     }
   }
-  return emails.slice(0, 25); // Limitar a los 25 más recientes
+  return emails.reverse(); // Los más recientes primero
 }
 
 // 4. Noticias RSS (Le Monde y NYTimes)
@@ -118,11 +141,11 @@ async function fetchNews() {
   for (const f of feeds) {
     try {
       const feed = await rssParser.parseURL(f.url);
-      feed.items.slice(0, 8).forEach(item => {
+      feed.items.slice(0, 6).forEach(item => {
         headlines.push({
           source: f.source,
           title: item.title,
-          summary: (item.contentSnippet || '').slice(0, 200),
+          summary: (item.contentSnippet || '').slice(0, 160),
           link: item.link
         });
       });
@@ -133,4 +156,4 @@ async function fetchNews() {
   return headlines;
 }
 
-module.exports = { fetchWeather, fetchCalendarEvents, fetchUnreadEmails, fetchNews };
+module.exports = { fetchWeather, fetchCalendarEvents, fetchWeeklyEmails, fetchNews };
