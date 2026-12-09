@@ -24,6 +24,7 @@ async function fetchWeather() {
 }
 
 // 2. Google Calendar: Hoy + próximos 7 días naturales
+
 async function fetchCalendarEvents() {
   if (!process.env.GOOGLE_REFRESH_TOKEN) return [];
   try {
@@ -45,33 +46,44 @@ async function fetchCalendarEvents() {
     let allEvents = [];
 
     for (const calId of calendarIds) {
+      const cleanId = calId.trim();
+      if (!cleanId) continue;
+
       const res = await calendar.events.list({
-        calendarId: calId.trim(),
+        calendarId: cleanId,
         timeMin: startOfToday.toISOString(),
         timeMax: endOfSevenDays.toISOString(),
         singleEvents: true,
         orderBy: 'startTime',
+        maxResults: 50,
       });
-      const items = (res.data.items || []).map(ev => {
-        const rawDate = ev.start.dateTime || ev.start.date;
-        const dateObj = new Date(rawDate);
-        const isToday = dateObj.toDateString() === startOfToday.toDateString();
-        const dayLabel = isToday
-          ? 'Hoy'
-          : dateObj.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
-        const timeLabel = ev.start.dateTime
-          ? dateObj.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
-          : 'Todo el día';
 
-        return {
-          day: dayLabel,
-          time: timeLabel,
-          summary: ev.summary || '(Sin título)',
-          isToday
-        };
-      });
+      const items = (res.data.items || [])
+        .filter(ev => ev.status !== 'cancelled')
+        .map(ev => {
+          const rawDate = ev.start?.dateTime || ev.start?.date;
+          const dateObj = new Date(rawDate);
+          const isToday = dateObj.toDateString() === startOfToday.toDateString();
+          const dayLabel = isToday
+            ? 'Hoy'
+            : dateObj.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
+          const timeLabel = ev.start?.dateTime
+            ? dateObj.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+            : 'Todo el día';
+
+          return {
+            calendar: cleanId,
+            day: dayLabel,
+            time: timeLabel,
+            summary: ev.summary || '(Sin título)',
+            isToday
+          };
+        });
+
+      console.log(`📅 Calendario [${cleanId}]: ${items.length} eventos encontrados`);
       allEvents = allEvents.concat(items);
     }
+
     return allEvents;
   } catch (e) {
     console.error('Error Google Calendar:', e.message);
