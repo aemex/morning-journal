@@ -22,21 +22,23 @@ function renderNewspaper(data) {
   document.getElementById('main-subheadline').textContent = data.subheadline;
   document.getElementById('editorial-note').textContent = data.editorialNote;
 
-  // Agenda
+// Agenda (Hoy + 7 días)
   const agendaEl = document.getElementById('agenda-list');
   agendaEl.innerHTML = (data.agenda || []).map(item => `
-    <li><span class="agenda-time">${item.time}</span> ${item.title}</li>
-  `).join('') || '<li>Sin eventos programados para hoy.</li>';
+    <li>
+      <span class="badge" style="${item.isToday ? 'background:#B91C1C;' : ''}">${item.day || 'Hoy'}</span>
+      <span class="agenda-time">${item.time}</span> ${item.title}
+    </li>
+  `).join('') || '<li>Sin eventos programados para los próximos 7 días.</li>';
 
-  // Correos
+  // Correos de la semana
   const inboxEl = document.getElementById('inbox-list');
   inboxEl.innerHTML = (data.inboxSummary || []).map(mail => `
     <div class="inbox-item">
-      <span class="badge">${mail.account}</span> <strong>${mail.sender}</strong>
+      <span class="badge">${mail.account || 'Mail'}</span> <strong>${mail.sender}</strong>
       <div>${mail.summary}</div>
     </div>
-  `).join('') || '<p>Bandeja al día.</p>';
-
+  `).join('') || '<p>Sin novedades relevantes esta semana.</p>';
   // Artículos
   const articlesEl = document.getElementById('articles-list');
   articlesEl.innerHTML = (data.articles || []).map(art => `
