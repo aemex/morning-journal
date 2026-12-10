@@ -54,46 +54,62 @@ function renderNewspaper(data) {
     </article>
   `).join('');
 
-  // Reto del día (Sopa de letras / Sudoku / Crucigrama)
   const challengeData = data.challenge || (data.crossword ? { ...data.crossword, type: 'crossword', title: 'MINI CRUCIGRAMA' } : null);
   if (challengeData) {
     renderChallenge(challengeData);
   }
 }
 
-function ensureRerollButton() {
-  if (document.getElementById('btn-reroll-game')) return;
-  const btn = document.createElement('button');
-  btn.id = 'btn-reroll-game';
-  btn.type = 'button';
-  btn.className = 'btn-newspaper';
-  btn.textContent = '🎲 Otro juego';
-  btn.style.marginBottom = '10px';
-  btn.style.background = 'transparent';
-  btn.style.color = '#1C1917';
-  btn.style.border = '1px solid #1C1917';
+async function callReroll(payload) {
+  const res = await fetch('/api/challenge/reroll', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (res.ok && data.challenge) {
+    renderChallenge(data.challenge);
+  }
+}
 
-  btn.onclick = async () => {
-    btn.disabled = true;
-    btn.textContent = 'Cambiando...';
+function ensureChallengeControls() {
+  const themeEl = document.getElementById('cw-theme');
+  let controls = document.getElementById('challenge-controls');
+  if (!controls) {
+    controls = document.createElement('div');
+    controls.id = 'challenge-controls';
+    controls.style.display = 'flex';
+    controls.style.flexWrap = 'wrap';
+    controls.style.gap = '6px';
+    controls.style.marginBottom = '10px';
+    themeEl.insertAdjacentElement('afterend', controls);
+  }
+
+  controls.innerHTML = `
+    <button type="button" id="btn-reroll-game" class="btn-newspaper" style="background:transparent; color:#1C1917; border:1px solid #1C1917;">🎲 Otro juego</button>
+    <select id="sel-game-type" style="border:1px solid #1C1917; background:#F9F6F0; color:#1C1917; padding:6px 8px; font-family:inherit; font-size:12px;">
+      <option value="random">Rotar</option>
+      <option value="wordsearch">Sopa de letras</option>
+      <option value="sudoku">Sudoku</option>
+      <option value="wordle">Wordle</option>
+      <option value="pips">Pips</option>
+      <option value="crossword">Crucigrama</option>
+    </select>
+  `;
+
+  const rerollBtn = document.getElementById('btn-reroll-game');
+  const typeSel = document.getElementById('sel-game-type');
+
+  rerollBtn.onclick = async () => {
+    rerollBtn.disabled = true;
+    rerollBtn.textContent = 'Cambiando...';
     try {
-      const res = await fetch('/api/challenge/reroll', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'random' })
-      });
-      const data = await res.json();
-      if (res.ok && data.challenge) {
-        renderChallenge(data.challenge);
-      }
+      await callReroll({ type: typeSel.value });
     } finally {
-      btn.disabled = false;
-      btn.textContent = '🎲 Otro juego';
+      rerollBtn.disabled = false;
+      rerollBtn.textContent = '🎲 Otro juego';
     }
   };
-
-  const themeEl = document.getElementById('cw-theme');
-  themeEl.insertAdjacentElement('afterend', btn);
 }
 
 function renderChallenge(ch) {
@@ -102,7 +118,12 @@ function renderChallenge(ch) {
   titleEl.textContent = ch.title || 'RETO DEL DÍA';
 
   document.getElementById('cw-theme').textContent = ch.theme ? `Tema: ${ch.theme}` : '';
-  ensureRerollButton();
+  ensureChallengeControls();
+
+  const typeSel = document.getElementById('sel-game-type');
+  if (ch.type && Array.from(typeSel.options).some(o => o.value === ch.type)) {
+    typeSel.value = ch.type;
+  }
 
   const gridEl = document.getElementById('cw-grid');
   const cluesContainer = box.querySelector('.cw-clues');
@@ -112,13 +133,30 @@ function renderChallenge(ch) {
   statusEl.textContent = '';
   gridEl.innerHTML = '';
 
+  // 1. SUDOKU con selector de dificultad
   if (ch.type === 'sudoku') {
     gridEl.style.display = 'grid';
     checkBtn.style.display = 'block';
     checkBtn.textContent = 'Comprobar Sudoku';
     gridEl.style.gridTemplateColumns = 'repeat(9, 1fr)';
     gridEl.style.maxWidth = '288px';
-    cluesContainer.innerHTML = `<p style="font-size:13px;">Completa cada fila, columna y bloque de 3×3 con los números del 1 al 9.</p>`;
+
+    const currentDiff = ch.difficulty || 'medio';
+    cluesContainer.innerHTML = `
+      <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">
+        <span style="font-size:12px; font-weight:600;">Dificultad:</span>
+        <select id="sel-sudoku-diff" style="border:1px solid #1C1917; background:#FFF; color:#1C1917; padding:4px 6px; font-size:12px;">
+          <option value="facil" ${currentDiff === 'facil' ? 'selected' : ''}>Fácil</option>
+          <option value="medio" ${currentDiff === 'medio' ? 'selected' : ''}>Medio</option>
+          <option value="dificil" ${currentDiff === 'dificil' ? 'selected' : ''}>Difícil</option>
+        </select>
+      </div>
+      <p style="font-size:13px;">Completa cada fila, columna y bloque de 3×3 con los números del 1 al 9.</p>
+    `;
+
+    document.getElementById('sel-sudoku-diff').onchange = async (e) => {
+      await callReroll({ type: 'sudoku', difficulty: e.target.value });
+    };
 
     for (let r = 0; r < 9; r++) {
       for (let c = 0; c < 9; c++) {
@@ -170,6 +208,167 @@ function renderChallenge(ch) {
     return;
   }
 
+  // 2. WORDLE (5 letras, 6 intentos)
+  if (ch.type === 'wordle') {
+    const wordLen = ch.wordLength || 5;
+    const maxAttempts = ch.maxAttempts || 6;
+    const target = (ch.targetWord || 'CAMPO').toUpperCase();
+    let currentRow = 0;
+    let finished = false;
+
+    gridEl.style.display = 'grid';
+    checkBtn.style.display = 'block';
+    checkBtn.textContent = 'Probar palabra';
+    gridEl.style.gridTemplateColumns = `repeat(${wordLen}, 1fr)`;
+    gridEl.style.maxWidth = '240px';
+
+    cluesContainer.innerHTML = `
+      <input id="wordle-input" type="text" maxlength="${wordLen}" placeholder="Escribe ${wordLen} letras..." style="width:100%; padding:8px; border:1px solid #1C1917; background:#FFF; text-transform:uppercase; letter-spacing:3px; font-weight:700;">
+      <p style="font-size:12px; color:#57534E; margin-top:6px;">Verde: letra y lugar exactos · Ámbar: en la palabra · Gris: no está.</p>
+    `;
+
+    for (let r = 0; r < maxAttempts; r++) {
+      for (let c = 0; c < wordLen; c++) {
+        const cell = document.createElement('div');
+        cell.className = 'cw-cell';
+        cell.id = `wcell-${r}-${c}`;
+        cell.style.display = 'flex';
+        cell.style.alignItems = 'center';
+        cell.style.justifyContent = 'center';
+        cell.style.fontWeight = '700';
+        cell.style.fontSize = '15px';
+        gridEl.appendChild(cell);
+      }
+    }
+
+    const submitGuess = () => {
+      if (finished) return;
+      const inp = document.getElementById('wordle-input');
+      const guess = (inp.value || '').trim().toUpperCase();
+      if (guess.length !== wordLen) {
+        statusEl.textContent = `Ingresa exactamente ${wordLen} letras.`;
+        return;
+      }
+
+      for (let i = 0; i < wordLen; i++) {
+        const cell = document.getElementById(`wcell-${currentRow}-${i}`);
+        cell.textContent = guess[i];
+        cell.style.color = '#FFF';
+        if (guess[i] === target[i]) {
+          cell.style.background = '#15803D';
+        } else if (target.includes(guess[i])) {
+          cell.style.background = '#B45309';
+        } else {
+          cell.style.background = '#57534E';
+        }
+      }
+
+      if (guess === target) {
+        finished = true;
+        statusEl.textContent = `¡Adivinaste "${target}" en ${currentRow + 1} intentos!`;
+        return;
+      }
+
+      currentRow += 1;
+      inp.value = '';
+      if (currentRow >= maxAttempts) {
+        finished = true;
+        statusEl.textContent = `Sin intentos restantes. La palabra era ${target}.`;
+      } else {
+        statusEl.textContent = `Intento ${currentRow + 1} de ${maxAttempts}.`;
+      }
+    };
+
+    checkBtn.onclick = submitGuess;
+    document.getElementById('wordle-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitGuess();
+    });
+    return;
+  }
+
+  // 3. PIPS (Dominó en cuadrícula con reglas por zona)
+  if (ch.type === 'pips') {
+    const rows = ch.rows || 2;
+    const cols = ch.cols || 4;
+    gridEl.style.display = 'grid';
+    checkBtn.style.display = 'block';
+    checkBtn.textContent = 'Comprobar Pips';
+    gridEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    gridEl.style.maxWidth = '280px';
+
+    const cellRegionMap = {};
+    (ch.regions || []).forEach(reg => {
+      (reg.cells || []).forEach(([r, c]) => {
+        cellRegionMap[`${r}-${c}`] = reg;
+      });
+    });
+
+    cluesContainer.innerHTML = `
+      <div style="font-size:12px; margin-bottom:8px;">
+        <strong>Zonas:</strong>
+        <ul style="margin:4px 0 0 16px; padding:0;">
+          ${(ch.regions || []).map(reg => `<li><strong>Zona ${reg.id}:</strong> ${reg.label}</li>`).join('')}
+        </ul>
+      </div>
+      <div style="font-size:12px;">
+        <strong>Fichas disponibles:</strong>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;">
+          ${(ch.tiles || []).map(t => `<span class="badge">[${t.pips[0]}|${t.pips[1]}]</span>`).join('')}
+        </div>
+      </div>
+    `;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const reg = cellRegionMap[`${r}-${c}`];
+        const cell = document.createElement('div');
+        cell.className = 'cw-cell';
+        cell.style.position = 'relative';
+        cell.innerHTML = `
+          <span class="num">${reg ? reg.id : ''}</span>
+          <input type="text" inputmode="numeric" maxlength="1" data-r="${r}" data-c="${c}" placeholder="1-6" style="text-align:center;">
+        `;
+        gridEl.appendChild(cell);
+      }
+    }
+
+    checkBtn.onclick = () => {
+      const boardVals = Array.from({ length: rows }, () => Array(cols).fill(0));
+      let allFilled = true;
+      gridEl.querySelectorAll('input').forEach(inp => {
+        const r = Number(inp.dataset.r);
+        const c = Number(inp.dataset.c);
+        const n = Number(inp.value.trim());
+        if (!n || n < 1 || n > 6) {
+          allFilled = false;
+        }
+        boardVals[r][c] = n || 0;
+      });
+
+      if (!allFilled) {
+        statusEl.textContent = 'Completa todas las celdas con números del 1 al 6.';
+        return;
+      }
+
+      const rulesOk = (ch.regions || []).every(reg => {
+        const vals = (reg.cells || []).map(([r, c]) => boardVals[r][c]);
+        if (reg.rule === 'sum') {
+          return vals.reduce((acc, v) => acc + v, 0) === reg.target;
+        }
+        if (reg.rule === 'equal') {
+          return vals.length > 0 && vals.every(v => v === vals[0]);
+        }
+        return true;
+      });
+
+      statusEl.textContent = rulesOk
+        ? '¡Todas las reglas de Pips cumplen!'
+        : 'Alguna zona no cumple su suma o igualdad. ¡Revisa!';
+    };
+    return;
+  }
+
+  // 4. SOPA DE LETRAS
   if (ch.type === 'wordsearch') {
     gridEl.style.display = 'grid';
     checkBtn.style.display = 'block';
@@ -233,7 +432,7 @@ function renderChallenge(ch) {
     return;
   }
 
-  // Crucigrama clásico (por defecto)
+  // 5. MINI CRUCIGRAMA (por defecto)
   gridEl.style.display = 'grid';
   checkBtn.style.display = 'block';
   checkBtn.textContent = 'Comprobar';
