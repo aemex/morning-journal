@@ -1,8 +1,11 @@
 require('dotenv').config();
 const express = require('express');
 const session = require('express-session');
+const cookieParser = require('cookie-parser');
 const cron = require('node-cron');
-const { handleAuthRoutes, createLogtoExpressMiddleware } = require('@logto/express');
+const path = require('path');
+const { handleAuthRoutes, withLogto } = require('@logto/express');
+
 const db = require('./db');
 const { generateDailyEdition } = require('./generator');
 const games = require('./games');
@@ -10,75 +13,60 @@ const games = require('./games');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.set('trust proxy', 1); // Necesario detrás del proxy inverso de Dokploy (Traefik)
 app.use(express.json());
-app.use(express.static('public'));
+app.use(cookieParser());
+app.use(session({
+  secret: process.env.SESSION_SECRET || 'super-secret-journal-key',
+  cookie: { maxAge: 14 * 24 * 60 * 60 * 1000, secure: process.env.NODE_ENV === 'production' },
+  resave: false,
+  saveUninitialized: false,
+}));
 
 const logtoConfig = {
+  endpoint: process.env.LOGTO_ENDPOINT,
   appId: process.env.LOGTO_APP_ID,
   appSecret: process.env.LOGTO_APP_SECRET,
-  endpoint: process.env.LOGTO_ENDPOINT,
   baseUrl: process.env.APP_URL,
-  cookieSecret: process.env.COOKIE_SECRET || 'morning-journal-secret-key-change-me',
-  cookieSecure: process.env.NODE_ENV === 'production' || (process.env.APP_URL || '').startsWith('https://'),
 };
 
-app.use(
-  session({
-    secret: logtoConfig.cookieSecret,
-    resave: false,
-    saveUninitialized: false,
-    cookie: {
-      secure: logtoConfig.cookieSecure,
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    },
-  })
-);
-
+// Rutas de callback y login/logout de Logto (/logto/sign-in, /logto/callback, /logto/sign-out)
 app.use(handleAuthRoutes(logtoConfig));
 
-const requireAuth = createLogtoExpressMiddleware(logtoConfig, {
-  getUserInfo: false,
+// Middleware de protección con Logto
+const requireAuth = [
+  withLogto(logtoConfig),
+  (req, res, next) => {
+    if (!req.user?.isAuthenticated) {
+      return res.redirect('/logto/sign-in');
+    }
+    next();
+  }
+];
+
+// API protegida para obtener el periódico del día
+app.get('/api/edition', requireAuth, async (req, res) => {
+  let edition = db.getLatestEdition();
+  if (!edition) {
+    // Si es la primera vez que arranca y no hay edición, genera una al instante
+    const content = await generateDailyEdition();
+    return res.json(content);
+  }
+  res.json(edition.content);
 });
 
-function ensureAuthenticated(req, res, next) {
-  if (!req.logtoUser || !req.logtoUser.isAuthenticated) {
-    if (req.path.startsWith('/api/')) {
-      return res.status(401).json({ error: 'No autenticado' });
-    }
-    return res.redirect('/logto/sign-in');
-  }
-  next();
-}
-
-app.get('/api/edition', requireAuth, ensureAuthenticated, async (req, res) => {
-  try {
-    const todayStr = new Date().toISOString().split('T')[0];
-    let edition = db.getEditionByDate ? db.getEditionByDate(todayStr) : db.getLatestEdition();
-
-    if (!edition || edition.date !== todayStr) {
-      const content = await generateDailyEdition();
-      return res.json(content);
-    }
-
-    res.json(edition.content);
-  } catch (e) {
-    console.error('❌ Error en GET /api/edition:', e);
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/regenerate', requireAuth, ensureAuthenticated, async (req, res) => {
+// Endpoint manual para forzar regeneración (botón "Actualizar edición")
+app.post('/api/regenerate', requireAuth, async (req, res) => {
   try {
     const content = await generateDailyEdition();
     res.json(content);
   } catch (e) {
-    console.error('❌ Error en POST /api/regenerate:', e);
     res.status(500).json({ error: e.message });
   }
 });
 
 // Cambia SOLO el reto actual en SQLite sin regenerar el diario ni enviar correo
-app.post('/api/challenge/reroll', requireAuth, ensureAuthenticated, async (req, res) => {
+app.post('/api/challenge/reroll', requireAuth, async (req, res) => {
   try {
     const todayStr = new Date().toISOString().split('T')[0];
     const current = db.getLatestEdition();
@@ -107,15 +95,12 @@ app.post('/api/challenge/reroll', requireAuth, ensureAuthenticated, async (req, 
   }
 });
 
+// Archivos estáticos protegidos por Logto
+app.use('/', requireAuth, express.static(path.join(__dirname, '../public')));
 
-// Cron diario a las 07:00 (hora del servidor)
-const cronSchedule = process.env.CRON_SCHEDULE || '0 7 * * *';
-cron.schedule(cronSchedule, async () => {
-  try {
-    await generateDailyEdition();
-  } catch (e) {
-    console.error('❌ Error en cron diario:', e);
-  }
+// Cron diario (por defecto a las 6:00 AM)
+cron.schedule(process.env.CRON_SCHEDULE || '0 6 * * *', () => {
+  generateDailyEdition().catch(console.error);
 });
 
 app.listen(PORT, () => {
