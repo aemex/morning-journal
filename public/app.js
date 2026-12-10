@@ -54,11 +54,46 @@ function renderNewspaper(data) {
     </article>
   `).join('');
 
-  // Reto del día (Crucigrama / Sopa de letras / Trivia)
+  // Reto del día (Sopa de letras / Sudoku / Crucigrama)
   const challengeData = data.challenge || (data.crossword ? { ...data.crossword, type: 'crossword', title: 'MINI CRUCIGRAMA' } : null);
   if (challengeData) {
     renderChallenge(challengeData);
   }
+}
+
+function ensureRerollButton() {
+  if (document.getElementById('btn-reroll-game')) return;
+  const btn = document.createElement('button');
+  btn.id = 'btn-reroll-game';
+  btn.type = 'button';
+  btn.className = 'btn-newspaper';
+  btn.textContent = '🎲 Otro juego';
+  btn.style.marginBottom = '10px';
+  btn.style.background = 'transparent';
+  btn.style.color = '#1C1917';
+  btn.style.border = '1px solid #1C1917';
+
+  btn.onclick = async () => {
+    btn.disabled = true;
+    btn.textContent = 'Cambiando...';
+    try {
+      const res = await fetch('/api/challenge/reroll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'random' })
+      });
+      const data = await res.json();
+      if (res.ok && data.challenge) {
+        renderChallenge(data.challenge);
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🎲 Otro juego';
+    }
+  };
+
+  const themeEl = document.getElementById('cw-theme');
+  themeEl.insertAdjacentElement('afterend', btn);
 }
 
 function renderChallenge(ch) {
@@ -67,6 +102,8 @@ function renderChallenge(ch) {
   titleEl.textContent = ch.title || 'RETO DEL DÍA';
 
   document.getElementById('cw-theme').textContent = ch.theme ? `Tema: ${ch.theme}` : '';
+  ensureRerollButton();
+
   const gridEl = document.getElementById('cw-grid');
   const cluesContainer = box.querySelector('.cw-clues');
   const checkBtn = document.getElementById('btn-check-cw');
@@ -75,33 +112,61 @@ function renderChallenge(ch) {
   statusEl.textContent = '';
   gridEl.innerHTML = '';
 
-  if (ch.type === 'trivia') {
-    gridEl.style.display = 'none';
-    checkBtn.style.display = 'none';
-    cluesContainer.innerHTML = `
-      <p style="font-weight:600; margin-bottom:10px;">${ch.question}</p>
-      <div id="trivia-options" style="display:flex; flex-direction:column; gap:8px;">
-        ${(ch.options || []).map((opt, idx) => `
-          <button type="button" class="btn-newspaper trivia-opt" data-idx="${idx}" style="background:#F9F6F0; color:#1C1917; border:1px solid #1C1917; text-align:left;">
-            ${opt}
-          </button>
-        `).join('')}
-      </div>
-    `;
-    box.querySelectorAll('.trivia-opt').forEach(btn => {
-      btn.onclick = () => {
-        const chosen = Number(btn.dataset.idx);
-        if (chosen === ch.answerIndex) {
-          btn.style.background = '#15803D';
-          btn.style.color = '#FFF';
-          statusEl.textContent = `¡Correcto! ${ch.explanation || ''}`;
+  if (ch.type === 'sudoku') {
+    gridEl.style.display = 'grid';
+    checkBtn.style.display = 'block';
+    checkBtn.textContent = 'Comprobar Sudoku';
+    gridEl.style.gridTemplateColumns = 'repeat(9, 1fr)';
+    gridEl.style.maxWidth = '288px';
+    cluesContainer.innerHTML = `<p style="font-size:13px;">Completa cada fila, columna y bloque de 3×3 con los números del 1 al 9.</p>`;
+
+    for (let r = 0; r < 9; r++) {
+      for (let c = 0; c < 9; c++) {
+        const val = ch.puzzle[r][c];
+        const cell = document.createElement('div');
+        cell.className = 'cw-cell';
+        cell.style.borderRight = (c === 2 || c === 5) ? '2px solid #1C1917' : '';
+        cell.style.borderBottom = (r === 2 || r === 5) ? '2px solid #1C1917' : '';
+
+        if (val !== 0) {
+          cell.style.background = '#EFECE6';
+          cell.style.fontWeight = '700';
+          cell.style.display = 'flex';
+          cell.style.alignItems = 'center';
+          cell.style.justifyContent = 'center';
+          cell.textContent = val;
         } else {
-          btn.style.background = '#B91C1C';
-          btn.style.color = '#FFF';
-          statusEl.textContent = `No es esa. ${ch.explanation || ''}`;
+          cell.innerHTML = `<input type="text" inputmode="numeric" maxlength="1" data-r="${r}" data-c="${c}" style="text-align:center;">`;
         }
-      };
-    });
+        gridEl.appendChild(cell);
+      }
+    }
+
+    checkBtn.onclick = () => {
+      let complete = true;
+      let allRight = true;
+      gridEl.querySelectorAll('input').forEach(inp => {
+        const r = Number(inp.dataset.r);
+        const c = Number(inp.dataset.c);
+        const expected = String(ch.solution[r][c]);
+        if (!inp.value.trim()) {
+          complete = false;
+          return;
+        }
+        if (inp.value.trim() === expected) {
+          inp.style.color = '#15803D';
+          inp.style.fontWeight = '700';
+        } else {
+          inp.style.color = '#B91C1C';
+          allRight = false;
+        }
+      });
+      if (!complete) {
+        statusEl.textContent = 'Aún quedan casillas vacías.';
+      } else {
+        statusEl.textContent = allRight ? '¡Sudoku resuelto!' : 'Hay números en rojo para revisar.';
+      }
+    };
     return;
   }
 
@@ -183,9 +248,9 @@ function renderChallenge(ch) {
     </div>
   `;
 
-  const size = ch.gridSize || 5;
+  const size = ch.gridSize || 6;
   gridEl.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
-  gridEl.style.maxWidth = '240px';
+  gridEl.style.maxWidth = '260px';
   const board = Array.from({ length: size }, () => Array(size).fill(null));
   const numbers = {};
 
