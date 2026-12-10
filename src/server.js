@@ -85,13 +85,17 @@ app.post('/api/challenge/reroll', requireAuth, ensureAuthenticated, async (req, 
     const content = (current && current.content) ? { ...current.content } : {};
 
     const requestedType = req.body && req.body.type;
-    const order = ['wordsearch', 'sudoku', 'crossword'];
+    const requestedDifficulty = req.body && req.body.difficulty;
+    const order = ['wordsearch', 'sudoku', 'wordle', 'pips', 'crossword'];
     const currentType = content.challenge && content.challenge.type;
+
     const nextType = (requestedType && requestedType !== 'random')
       ? requestedType
       : order[(order.indexOf(currentType) + 1) % order.length];
 
-    const newChallenge = await games.generateChallengeByType(nextType);
+    const newChallenge = await games.generateChallengeByType(nextType, {
+      difficulty: requestedDifficulty
+    });
     content.challenge = newChallenge;
     content.crossword = newChallenge.type === 'crossword' ? newChallenge : null;
 
@@ -102,6 +106,7 @@ app.post('/api/challenge/reroll', requireAuth, ensureAuthenticated, async (req, 
     res.status(500).json({ error: e.message });
   }
 });
+
 
 // Cron diario a las 07:00 (hora del servidor)
 const cronSchedule = process.env.CRON_SCHEDULE || '0 7 * * *';
