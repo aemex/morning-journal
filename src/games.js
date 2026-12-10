@@ -5,6 +5,12 @@ const WORD_BANK = {
   Tecnologia: ['ALGORITMO', 'ANALOGO', 'BUFFER', 'CACHE', 'CIRCUITO', 'CODIGO', 'COMPILAR', 'DATO', 'FIBRA', 'KERNEL', 'LATENCIA', 'NODO', 'PIXEL', 'SERVIDOR']
 };
 
+const WORDLE_WORDS = [
+  'CAMPO', 'FLORA', 'GRANO', 'HUECO', 'LARGO', 'MAREA', 'NOBLE', 'OLIVA',
+  'PLANO', 'RAMPA', 'SALTO', 'TIGRE', 'URANO', 'VELOZ', 'ZORRO', 'BRISA',
+  'CLAVE', 'DULCE', 'FAROL', 'GLOBO'
+];
+
 const FALLBACK_CLUES = {
   ATOMO: 'Unidad mínima de materia con propiedades químicas',
   CELULA: 'Unidad básica estructural de los seres vivos',
@@ -55,7 +61,6 @@ function shuffleArray(arr) {
   return copy;
 }
 
-// Intenta obtener una definición corta gratuita (sin API key) con timeout estricto
 async function fetchFreeDefinition(word) {
   if (FALLBACK_CLUES[word]) return FALLBACK_CLUES[word];
 
@@ -78,8 +83,9 @@ async function fetchFreeDefinition(word) {
   }
 }
 
-// 1. SUDOKU 9x9 (100% local, sin internet)
+// 1. SUDOKU 9x9 con dificultad configurable (facil | medio | dificil)
 function generateSudoku(difficulty = 'medio') {
+  const validDiff = ['facil', 'medio', 'dificil'].includes(difficulty) ? difficulty : 'medio';
   const base = [
     [5, 3, 4, 6, 7, 8, 9, 1, 2],
     [6, 7, 2, 1, 9, 5, 3, 4, 8],
@@ -92,13 +98,9 @@ function generateSudoku(difficulty = 'medio') {
     [3, 4, 5, 2, 8, 6, 1, 7, 9]
   ];
 
-  // Permutar dígitos 1..9
   const digits = shuffleArray([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  const mapDigit = (n) => digits[n - 1];
+  let board = base.map(row => row.map(n => digits[n - 1]));
 
-  let board = base.map(row => row.map(mapDigit));
-
-  // Permutar filas dentro de cada banda de 3 y columnas dentro de cada franja de 3
   const bandOrder = shuffleArray([0, 1, 2]);
   const rowOrder = [];
   for (const b of bandOrder) {
@@ -113,12 +115,11 @@ function generateSudoku(difficulty = 'medio') {
   }
   board = board.map(row => colOrder.map(c => row[c]));
 
-  // Transponer aleatoriamente la mitad de las veces
   if (Math.random() > 0.5) {
     board = board[0].map((_, cIdx) => board.map(row => row[cIdx]));
   }
 
-  const cluesToKeep = difficulty === 'facil' ? 42 : difficulty === 'dificil' ? 28 : 34;
+  const cluesToKeep = validDiff === 'facil' ? 44 : validDiff === 'dificil' ? 28 : 34;
   const cellsToRemove = 81 - cluesToKeep;
   const puzzle = board.map(row => [...row]);
 
@@ -134,14 +135,70 @@ function generateSudoku(difficulty = 'medio') {
   return {
     type: 'sudoku',
     title: 'SUDOKU DIARIO',
-    theme: `Dificultad: ${difficulty}`,
+    difficulty: validDiff,
+    theme: `Dificultad: ${validDiff}`,
     size: 9,
     puzzle,
     solution: board
   };
 }
 
-// 2. SOPA DE LETRAS (banco local + rotación aleatoria)
+// 2. WORDLE de 5 letras en español (6 intentos)
+function generateWordle() {
+  const candidates = shuffleArray(WORDLE_WORDS).map(cleanSpanishWord).filter(w => w.length === 5);
+  const secretWord = candidates[0] || 'CAMPO';
+  return {
+    type: 'wordle',
+    title: 'WORDLE DIARIO',
+    theme: 'Adivina la palabra de 5 letras',
+    wordLength: 5,
+    maxAttempts: 6,
+    targetWord: secretWord
+  };
+}
+
+// 3. PIPS (colocar fichas de dominó en una cuadrícula de 3x4 con regiones objetivo)
+function generatePips() {
+  // Tablero 3 filas x 4 columnas con 3 regiones:
+  // Región A (izq): 2 celdas, suma exacta
+  // Región B (centro): 2 celdas, mismos pips (igualdad)
+  // Región C (der): 2 celdas, suma exacta; resto libre
+  const allTiles = shuffleArray([
+    [1, 2], [1, 4], [2, 3], [2, 5], [3, 4], [3, 6], [4, 5], [5, 6], [2, 2], [4, 4]
+  ]);
+
+  const chosenTiles = allTiles.slice(0, 4);
+  const sumA = chosenTiles[0][0] + chosenTiles[0][1];
+  const equalVal = chosenTiles[1][0];
+  const sumC = chosenTiles[2][0] + chosenTiles[2][1];
+
+  // Solución colocada en un tablero 3x4 (null = celda bloqueada)
+  const solution = [
+    [chosenTiles[0][0], chosenTiles[0][1], chosenTiles[1][0], chosenTiles[2][0]],
+    [chosenTiles[3][0], chosenTiles[3][1], chosenTiles[1][1], chosenTiles[2][1]],
+    [null, null, null, null]
+  ];
+
+  const regions = [
+    { id: 'A', label: `Suma = ${sumA}`, cells: [[0, 0], [0, 1]], rule: 'sum', target: sumA },
+    { id: 'B', label: 'Iguales', cells: [[0, 2], [1, 2]], rule: 'equal', target: equalVal },
+    { id: 'C', label: `Suma = ${sumC}`, cells: [[0, 3], [1, 3]], rule: 'sum', target: sumC },
+    { id: 'D', label: 'Libre', cells: [[1, 0], [1, 1]], rule: 'free', target: null }
+  ];
+
+  return {
+    type: 'pips',
+    title: 'PIPS · DOMINÓ',
+    theme: 'Coloca las fichas según la regla de cada zona',
+    rows: 2,
+    cols: 4,
+    tiles: chosenTiles.map((t, idx) => ({ id: idx, pips: t })),
+    regions,
+    solution
+  };
+}
+
+// 4. SOPA DE LETRAS
 function generateWordsearch(size = 6) {
   const themes = Object.keys(WORD_BANK);
   const theme = themes[Math.floor(Math.random() * themes.length)];
@@ -214,7 +271,7 @@ function generateWordsearch(size = 6) {
   };
 }
 
-// 3. MINI CRUCIGRAMA (cruce geométrico real + pistas locales/Wikipedia sin IA)
+// 5. MINI CRUCIGRAMA
 async function generateCrossword(size = 6) {
   const allWords = shuffleArray(
     Object.values(WORD_BANK).flat().map(cleanSpanishWord).filter(w => w.length >= 4 && w.length <= size)
@@ -224,7 +281,6 @@ async function generateCrossword(size = 6) {
   const placed = [];
   let numCounter = 1;
 
-  // Colocar primera palabra horizontal en el centro
   const first = allWords.find(w => w.length <= size - 1) || 'ATOMO';
   const startR = Math.floor(size / 2);
   const startC = Math.max(0, Math.floor((size - first.length) / 2));
@@ -240,7 +296,6 @@ async function generateCrossword(size = 6) {
     number: numCounter++
   });
 
-  // Intentar cruzar palabras verticales y horizontales compatibles
   for (const candidate of allWords) {
     if (candidate === first || placed.length >= 5) continue;
     let added = false;
@@ -265,7 +320,6 @@ async function generateCrossword(size = 6) {
           const endC = nextDir === 'across' ? c0 + candidate.length - 1 : c0;
           if (endR >= size || endC >= size) continue;
 
-          // Verificar colisiones y adyacencias laterales para no fusionar palabras distintas
           let ok = true;
           for (let k = 0; k < candidate.length; k++) {
             const rr = nextDir === 'across' ? r0 : r0 + k;
@@ -319,8 +373,10 @@ async function generateCrossword(size = 6) {
   };
 }
 
-async function generateChallengeByType(type) {
-  if (type === 'sudoku') return generateSudoku('medio');
+async function generateChallengeByType(type, options = {}) {
+  if (type === 'sudoku') return generateSudoku(options.difficulty || 'medio');
+  if (type === 'wordle') return generateWordle();
+  if (type === 'pips') return generatePips();
   if (type === 'wordsearch') return generateWordsearch(6);
   return generateCrossword(6);
 }
@@ -329,11 +385,15 @@ function getDefaultChallengeTypeForToday() {
   const day = new Date().getDay(); // 0=Dom, 1=Lun, 2=Mar, 3=Mié, 4=Jue, 5=Vie, 6=Sáb
   if (day === 1 || day === 4) return 'sudoku';
   if (day === 2 || day === 5) return 'wordsearch';
+  if (day === 3) return 'wordle';
+  if (day === 6) return 'pips';
   return 'crossword';
 }
 
 module.exports = {
   generateSudoku,
+  generateWordle,
+  generatePips,
   generateWordsearch,
   generateCrossword,
   generateChallengeByType,
